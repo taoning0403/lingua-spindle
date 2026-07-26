@@ -79,8 +79,8 @@ database or revision/approval history.
 
 ## Optional runtime relational model
 
-SQLite migrations `0001_initial.sql`, `0002_epub.sql`, `0003_headless_core.sql`, and
-`0004_service_idempotency.sql` implement the local runtime through private classes in
+SQLite migrations `0001_initial.sql` through `0005_provider_credential_scope.sql` implement the
+local runtime through private classes in
 `src/linguaspindle/models.py`.
 
 ```text
@@ -122,8 +122,8 @@ Confirmed deletion is refused while related Jobs are non-terminal.
 ### Job, StepRun, and recovery
 
 `jobs` stores Project/Profile/Pipeline/Provider/Adapter references, status/progress/control,
-secret-free snapshots, claim token, nullable execution fingerprint/request ID, timestamps, and
-normalized terminal error. `step_runs` stores
+secret-free snapshots, claim token, nullable execution fingerprint/request ID, an optional
+private opaque credential scope, timestamps, and normalized terminal error. `step_runs` stores
 ordered capability/executor state, attempts, progress, Artifact links, configuration, and error;
 `step_logs` is append-only across retry.
 
@@ -160,6 +160,10 @@ Provider configuration stores endpoint/model/timeout/concurrency/retry policy on
 are resolved at optional interface/runtime call time and have no column, serialized field, suffix,
 or hash.
 
+The optional `jobs.credential_scope` is not a Provider key or derivative and is not part of
+Provider configuration. It is a canonical UUID4 routing reference retained only so a restarted
+Job can select the same credential in a caller-operated relay.
+
 ### TranslationSegment and migration 0003
 
 `translation_segments` remains unique by Job and sequence and stores source/translation, status,
@@ -188,6 +192,19 @@ unique index on the execution fingerprint applies only to queued/running/paused/
 which coalesces equivalent active work and permits intentional reruns after terminal state.
 Existing Jobs remain valid with `NULL` values and are not retroactively coalesced.
 
+### Provider credential scope and migration 0005
+
+Migration 0005 adds nullable `jobs.credential_scope VARCHAR(36)`. Existing Jobs remain `NULL` and
+continue using the environment/caller-supplied Provider key directly. New non-null values are
+validated as canonical UUID4 strings and are allowed only for OpenAI-compatible Jobs.
+
+The raw scope is private runtime state. It is included only as an input to versioned Job
+idempotency/execution/reuse hashes and as a Provider relay header at execution time. Ordinary
+public Job responses, Profile/Step snapshots, logs, events, normalized errors, and Artifacts omit
+it. Scoped hashes use their v2 schema; omitted-scope hashes retain the v1 input exactly for
+upgrade compatibility. The corresponding runtime Job ID is already a public resource identifier
+but is likewise not written into Provider error details.
+
 ## Invariants
 
 - Never mutate source bytes or rebuild to the source path.
@@ -200,6 +217,8 @@ Existing Jobs remain valid with `NULL` values and are not retroactively coalesce
 - Persist state before reporting it through an optional interface.
 - Never repeat succeeded Steps unconditionally after restart.
 - Never store or serialize a Provider key.
+- Never expose a Job credential scope through ordinary public responses, logs, errors, or
+  Artifacts.
 - Never store or log a raw Idempotency-Key; persist only its hash and safe correlation metadata.
 - Let SQLite uniqueness and transactions arbitrate concurrent idempotency/active-Job claims.
 
@@ -208,5 +227,5 @@ Existing Jobs remain valid with `NULL` values and are not retroactively coalesce
 The pure library has no managed data root. Optional runtime migration is forward-only. Before
 upgrade, stop all writers and copy the complete data root, including SQLite/WAL/SHM and every
 Artifact payload. Rollback means restoring the complete backup made for the target downgrade;
-never run an older release against schema version 4 or restore only one side of the
+never run an older release against schema version 5 or restore only one side of the
 database/Artifact pair.

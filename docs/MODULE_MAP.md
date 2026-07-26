@@ -8,15 +8,15 @@ migrations, tests, generated contracts, and runtime evidence.
 | Path | Responsibility |
 | --- | --- |
 | `AGENTS.md`, `.agents/skills/repo-context/` | Required context-first workflow and refresh rules. |
-| `docs/PRODUCT_SPEC.md` | Durable v0.3.1 product and acceptance contract. |
+| `docs/PRODUCT_SPEC.md` | Durable v0.3.2 product and acceptance contract. |
 | `docs/PROJECT_STATE.md` | Actual milestone, implemented candidate surface, verification ownership, and known limits. |
 | `docs/architecture.md`, `docs/data-model.md` | Consolidated pure-core, optional-runtime, and persistence boundaries. |
 | `docs/DECISIONS.md`, `docs/adr/` | Durable decisions; ADR 0008 owns headless/library-first layering. |
 | `docs/library-api.md` | Stable Python API examples, selection/manual mapping, extension protocols, events, errors, and serialization. |
-| `docs/migrations/v0.2-to-v0.3.md`, `v0.3-to-v0.3.1.md` | Full-data-root backup, additive migrations 0003/0004, verification, and restore rollback. |
+| `docs/migrations/v0.2-to-v0.3.md`, `v0.3-to-v0.3.1.md`, `v0.3.1-to-v0.3.2.md` | Full-data-root backup, additive migrations 0003–0005, verification, and restore rollback. |
 | `docs/epub.md` | EPUB 2/3 subset, visible-text/locator policy, reconstruction, validation, and archive guards. |
 | `docs/adapter-development.md` | Provider/Manga Adapter separation, manifest contract, tests, and external service operation. |
-| `docs/releases/v0.1.0.md` through `v0.3.1.md` | Versioned highlights, security, upgrade, and limitations. |
+| `docs/releases/v0.1.0.md` through `v0.3.2.md` | Versioned highlights, security, upgrade, and limitations. |
 | `acceptance/v0.1.0/`, `acceptance/v0.2.0/` | Immutable historical reports, evidence, checksums, and samples. |
 | `acceptance/v0.3.0/` | Accepted local headless core/extras/migration/sample archive with the exact Wheel, machine/human reports, dependency evidence, and checksums; it contains no GUI screenshots or browser traces. |
 | `tools/generate_v030_acceptance.py` | Deterministic TXT/EPUB2/EPUB3/image/CBZ core samples, manifests, results, output validation, import-boundary evidence, and checksums. |
@@ -50,16 +50,17 @@ Playwright. It accepts no global `Settings`.
 | Path | Responsibility | Extra / verification |
 | --- | --- | --- |
 | `providers/openai_compatible.py` | Caller-keyed OpenAI-compatible Chat Completions transport; core owns retries. | `[openai]`; Provider fake-HTTP tests |
+| `credential_scope.py` | Canonical UUID4 validation and fixed private-relay header names. | Provider, idempotency/restart, OpenAPI tests |
 | `adapters/manga_image_translator.py` | Protocol-only client for the separately operated real manga service. | `[manga]`; fake-HTTP Adapter tests |
 | `runtime/__init__.py` | `LocalRuntime` facade and explicit `JobRunner`; construction does not start a worker. | `[runtime]`; migration/recovery tests |
 | `config.py` | Optional interface/runtime environment resolution and validation. | config tests |
-| `database.py`, `migrations/` | SQLite and atomic forward-only migrations 0001–0004. | `test_database_migrations.py` |
-| `models.py` | Private SQLAlchemy records; migration 0004 adds Job fingerprints/request IDs and durable idempotency claims. | migration/runtime tests |
+| `database.py`, `migrations/` | SQLite and atomic forward-only migrations 0001–0005. | `test_database_migrations.py` |
+| `models.py` | Private SQLAlchemy records; migrations 0004/0005 add Job fingerprints/request IDs, durable idempotency claims, and a private opaque credential scope. | migration/runtime tests |
 | `idempotency.py` | Key/request-ID validation, immediate key hashing, canonical request fingerprints, and service result metadata. | `tests/unit/test_idempotency.py` |
 | `storage.py` | Private safe immutable Artifact payload store and atomic publication/copy. | storage/Artifact tests |
-| `application.py` | Optional Project/Profile/Job/Artifact use cases, durable idempotency, active Job coalescing, and core DTO mapping. | integration/interface tests |
+| `application.py` | Optional Project/Profile/Job/Artifact use cases, durable idempotency, scope-aware active Job coalescing, and core DTO mapping. | integration/interface tests |
 | `orchestration/state.py`, `pipelines.py` | Persisted state machine and versioned TXT/EPUB/manga runtime Presets. | state/control tests |
-| `orchestration/engine.py` | Durable claim/recover/checkpoint runner delegating format work to public core. | recovery/control/pipeline tests |
+| `orchestration/engine.py` | Durable claim/recover/checkpoint runner, scoped Provider relay routing, and delegation to public core. | recovery/control/pipeline/idempotency tests |
 
 ## Optional interfaces
 
@@ -95,7 +96,7 @@ artifacts remain only in the immutable acceptance archive.
 
 | Path | Responsibility |
 | --- | --- |
-| `pyproject.toml`, `constraints-v031.txt` | Minimal default dependency, extras, entry point, static gates, and current direct-version constraints. Historical constraint files stay versioned. |
+| `pyproject.toml`, `constraints-v032.txt` | Minimal default dependency, extras, entry point, static gates, and current direct-version constraints. Historical constraint files stay versioned. |
 | `.github/workflows/ci.yml` | Python 3.11–3.14 tests, Windows core smoke, static checks, Wheel contents, and isolated extras. |
 | `Dockerfile`, `compose.yaml`, `.dockerignore`, `.env.example` | Optional headless server image, loopback host publishing, persistent runtime data, and limits/secrets. |
 | `README.md`, `README.zh-CN.md` | Library-first quick start, extras, trust boundary, and integration overview. |
@@ -106,7 +107,7 @@ artifacts remain only in the immutable acceptance archive.
 ## Verification commands
 
 ```bash
-python -m pip install -c constraints-v031.txt -e '.[dev]'
+python -m pip install -c constraints-v032.txt -e '.[dev]'
 python -m ruff format --check src tests tools
 python -m ruff check --no-cache src tests tools
 python -m mypy src tools/generate_v020_acceptance.py tools/generate_v030_acceptance.py \
@@ -120,7 +121,7 @@ docker compose --env-file /dev/null config
 ```
 
 The acceptance matrix additionally installs the built Wheel into isolated environments for core,
-openai, manga, runtime, cli, server, and all. Docker start requires a working engine. The v0.3.1
+openai, manga, runtime, cli, server, and all. Docker start requires a working engine. The v0.3.2
 default suite neither installs a browser nor accesses paid/network/model services.
 
 ## Task routing

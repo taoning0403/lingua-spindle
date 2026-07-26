@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
@@ -16,6 +17,11 @@ except ModuleNotFoundError as exc:  # pragma: no cover - exercised in isolated W
         name="httpx",
     ) from exc
 
+from ..credential_scope import (
+    CREDENTIAL_SCOPE_HEADER,
+    JOB_ID_HEADER,
+    normalize_credential_scope,
+)
 from ..errors import ErrorCode, LinguaError
 from ..security import redact
 from .base import TranslationProvider, TranslationRequest, TranslationResult
@@ -60,7 +66,13 @@ class OpenAICompatibleProvider(TranslationProvider):
     id = "openai-compatible"
     display_name = "OpenAI-compatible Provider"
 
-    def __init__(self, config: OpenAIProviderConfig | object):
+    def __init__(
+        self,
+        config: OpenAIProviderConfig | object,
+        *,
+        credential_scope: str | None = None,
+        job_id: str | None = None,
+    ):
         if isinstance(config, OpenAIProviderConfig):
             self.config = config
         else:
@@ -73,6 +85,31 @@ class OpenAICompatibleProvider(TranslationProvider):
                 timeout_seconds=legacy.openai_timeout_seconds,
                 api_key=legacy.openai_api_key,
             )
+        self._credential_scope = normalize_credential_scope(credential_scope)
+        self._job_id = job_id
+        if (self._credential_scope is None) != (self._job_id is None):
+            raise ValueError("credential_scope and job_id must be provided together")
+        if self._job_id is not None:
+            try:
+                normalized_job_id = str(uuid.UUID(self._job_id))
+            except (AttributeError, TypeError, ValueError) as exc:
+                raise ValueError("job_id must be a canonical UUID string") from exc
+            if normalized_job_id != self._job_id:
+                raise ValueError("job_id must be a canonical UUID string")
+
+    def for_job(
+        self,
+        *,
+        credential_scope: str,
+        job_id: str,
+    ) -> OpenAICompatibleProvider:
+        """Return an execution-local view carrying only opaque relay routing metadata."""
+
+        return OpenAICompatibleProvider(
+            self.config,
+            credential_scope=credential_scope,
+            job_id=job_id,
+        )
 
     def configured(self) -> bool:
         return bool(self.config.resolve_key() and self.config.base_url)
@@ -115,6 +152,9 @@ class OpenAICompatibleProvider(TranslationProvider):
             **model_parameters,
         }
         headers = {"Authorization": f"Bearer {api_key}"}
+        if self._credential_scope is not None:
+            headers[CREDENTIAL_SCOPE_HEADER] = self._credential_scope
+            headers[JOB_ID_HEADER] = cast(str, self._job_id)
         endpoint = f"{self.config.base_url.rstrip('/')}/chat/completions"
         try:
             with httpx.Client(timeout=self.config.timeout_seconds) as client:
@@ -149,7 +189,7 @@ class OpenAICompatibleProvider(TranslationProvider):
         if response.status_code >= 400:
             details = redact(
                 {"status_code": response.status_code, "body": response.text[:500]},
-                [api_key or ""],
+                [api_key or "", self._credential_scope or "", self._job_id or ""],
             )
             raise LinguaError(
                 ErrorCode.MODEL_API,

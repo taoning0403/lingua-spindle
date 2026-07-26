@@ -160,3 +160,18 @@ v0.2.0 against schema version 3.
 Rollback restores the complete pre-upgrade Volume and starts v0.3.0 against that restored copy.
 Never run v0.3.0 against schema version 4. See the
 [v0.3.0 to v0.3.1 migration guide](migrations/v0.3-to-v0.3.1.md).
+
+## Upgrade from v0.3.1 to v0.3.2
+
+1. Stop the v0.3.1 container and back up the complete named Volume.
+2. Build or obtain the exact approved v0.3.2 image and verify its source/tag identity.
+3. Start the container against the stopped Volume; migration 0005 adds only the nullable private
+   Job credential-scope column and leaves existing Jobs unscoped.
+4. Check health, `doctor`, existing Project/Artifact access, and one unscoped Mock Job.
+5. For relay deployments, set the OpenAI base URL to the relay, keep the shared Bearer in
+   `LINGUASPINDLE_OPENAI_API_KEY`, and verify one scoped Job without exposing its scope through
+   Job/Step/Artifact responses.
+
+Rollback restores the complete pre-upgrade Volume and starts v0.3.1 against that restored copy.
+Never run v0.3.1 against schema version 5. See the
+[v0.3.1 to v0.3.2 migration guide](migrations/v0.3.1-to-v0.3.2.md).

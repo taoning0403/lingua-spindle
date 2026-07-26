@@ -6,6 +6,29 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-07-26
+
+### Added
+
+- Optional canonical UUID4 `credential_scope` on Job creation for caller-operated private
+  OpenAI-compatible credential relays.
+- Execution-local relay headers `X-LinguaSpindle-Credential-Scope` and
+  `X-LinguaSpindle-Job-ID`, while retaining the runtime Bearer credential for relay
+  authentication.
+- Forward-only migration `0005_provider_credential_scope.sql` for restart-safe Job routing.
+
+### Changed
+
+- Credential scope now participates in create-Job idempotency, active Job execution
+  fingerprints, and translation-reuse hashes so distinct billing scopes never share work.
+
+### Security
+
+- Credential scope remains opaque routing metadata, not a LinguaSpindle user, tenant, permission,
+  quota, or secret-vault model.
+- Scope and relay Job correlation are excluded from public Job responses, managed logs, errors,
+  Step snapshots, and Artifacts. Unscoped standalone operation retains the environment-key path.
+
 ## [0.3.1] - 2026-07-22
 
 ### Added
@@ -164,7 +187,8 @@ All notable changes are documented here. The format follows
 - The real manga Adapter exposes page-boundary cancellation and no streaming progress in v0.1.0.
 - Upstream manga model/font redistribution terms require operator revalidation.
 
-[Unreleased]: https://github.com/taoning0403/lingua-spindle/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/taoning0403/lingua-spindle/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/taoning0403/lingua-spindle/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/taoning0403/lingua-spindle/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/taoning0403/lingua-spindle/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/taoning0403/lingua-spindle/compare/v0.1.0...v0.2.0

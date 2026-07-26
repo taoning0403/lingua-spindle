@@ -97,6 +97,7 @@ class ExecutionJob:
     pipeline_key: str
     provider_id: str
     adapter_id: str | None
+    credential_scope: str | None
     profile: dict[str, Any]
 
 
@@ -271,6 +272,7 @@ class JobRunner:
                 pipeline_key=job.pipeline_key,
                 provider_id=job.provider_id,
                 adapter_id=job.adapter_id,
+                credential_scope=job.credential_scope,
                 profile=json.loads(job.profile_snapshot_json),
             )
             steps = list(job.steps)
@@ -488,6 +490,9 @@ class JobRunner:
                 else None
             ),
         }
+        if job.credential_scope is not None:
+            payload["schema_version"] = "runtime-translation-input.v2"
+            payload["credential_scope"] = job.credential_scope
         return hashlib.sha256(
             json.dumps(
                 payload,
@@ -675,7 +680,11 @@ class JobRunner:
         return StepResult([artifact.id])
 
     def _translate_text(self, context: ExecutionContext) -> StepResult:
-        provider = self.service.providers.get(context.job.provider_id)
+        provider = self.service.provider_for_job(
+            context.job.provider_id,
+            context.job.credential_scope,
+            context.job.id,
+        )
         profile = context.job.profile
         rows = self.service.segment_rows(context.job.id)
         source = self.service.source_artifact(context.job.project_id)

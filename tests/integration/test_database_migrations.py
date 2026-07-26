@@ -389,13 +389,14 @@ def test_v010_database_is_upgraded_in_place_without_losing_data(tmp_path: Path) 
         segment = connection.execute(
             "SELECT * FROM translation_segments WHERE id = 'segment'"
         ).fetchone()
+        job = connection.execute("SELECT * FROM jobs WHERE id = 'job'").fetchone()
         indexes = {
             row["name"] for row in connection.execute("PRAGMA index_list('translation_segments')")
         }
     finally:
         connection.close()
 
-    assert versions == [1, 2, 3, 4]
+    assert versions == [1, 2, 3, 4, 5]
     assert source is not None
     assert source["original_name"] == "novel.txt"
     assert source["metadata_json"] == "{}"
@@ -410,12 +411,14 @@ def test_v010_database_is_upgraded_in_place_without_losing_data(tmp_path: Path) 
     assert segment["translation_input_hash"] is None
     assert segment["reused_from_segment_id"] is None
     assert segment["segment_key"] is None
+    assert job is not None
+    assert job["credential_scope"] is None
     assert "ix_segments_project_input_hash" in indexes
     assert "ix_segments_job_document" in indexes
     assert "ix_segments_job_segment_key" in indexes
 
 
-def test_v030_database_is_upgraded_to_service_idempotency_without_data_loss(
+def test_v030_database_is_upgraded_to_current_runtime_schema_without_data_loss(
     tmp_path: Path,
 ) -> None:
     settings = Settings(data_dir=tmp_path / "v030-data")
@@ -440,8 +443,8 @@ def test_v030_database_is_upgraded_to_service_idempotency_without_data_loss(
             "SELECT source_text FROM translation_segments WHERE id = 'segment'"
         ).fetchone()
 
-    assert versions == [1, 2, 3, 4]
-    assert {"execution_fingerprint", "request_id"} <= job_columns
+    assert versions == [1, 2, 3, 4, 5]
+    assert {"execution_fingerprint", "request_id", "credential_scope"} <= job_columns
     assert "uq_jobs_active_execution_fingerprint" in job_indexes
     assert {
         "scope",
@@ -521,6 +524,7 @@ def test_v020_wheel_novel_and_manga_data_upgrade_without_loss(tmp_path: Path) ->
             2,
             3,
             4,
+            5,
         ]
 
 

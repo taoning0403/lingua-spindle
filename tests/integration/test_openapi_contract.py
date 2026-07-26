@@ -5,6 +5,7 @@ import asyncio
 import httpx
 
 from linguaspindle.config import Settings
+from linguaspindle.credential_scope import CREDENTIAL_SCOPE_PATTERN
 from linguaspindle.interfaces.api import create_app
 
 ERROR_STATUSES = {"400", "404", "409", "413", "422"}
@@ -76,6 +77,13 @@ async def _contract_flow(data_dir) -> None:
                 "$ref": "#/components/schemas/JobResponse"
             }
             _assert_documented_errors(job_create)
+            scope_schema = schemas["CreateJobRequest"]["properties"]["credential_scope"]
+            scope_string_schema = next(
+                value for value in scope_schema["anyOf"] if value.get("type") == "string"
+            )
+            assert scope_string_schema["pattern"] == CREDENTIAL_SCOPE_PATTERN
+            assert "credential_scope" not in schemas["JobResponse"]["properties"]
+            assert "credential_scope" not in schemas["JobSummaryResponse"]["properties"]
             job_list_schema = document["paths"]["/api/jobs"]["get"]["responses"]["200"]
             job_list_schema = job_list_schema["content"]["application/json"]["schema"]
             assert job_list_schema["items"] == {"$ref": "#/components/schemas/JobSummaryResponse"}
@@ -173,6 +181,26 @@ async def _contract_flow(data_dir) -> None:
             )
             assert queued.status_code == 202
             assert queued.json()["status"] == "queued"
+
+            invalid_scope = await client.post(
+                f"/api/projects/{project_id}/jobs",
+                json={
+                    "provider_id": "openai-compatible",
+                    "credential_scope": "7FA936D1-848F-4E31-B2A7-830FB4B357C2",
+                },
+            )
+            _assert_error_envelope(invalid_scope, 422)
+
+            scoped = await client.post(
+                f"/api/projects/{project_id}/jobs",
+                json={
+                    "provider_id": "openai-compatible",
+                    "credential_scope": "7fa936d1-848f-4e31-b2a7-830fb4b357c2",
+                },
+            )
+            assert scoped.status_code == 202
+            assert "credential_scope" not in scoped.json()
+            assert "7fa936d1-848f-4e31-b2a7-830fb4b357c2" not in scoped.text
 
             conflict = await client.delete(f"/api/projects/{project_id}")
             _assert_error_envelope(conflict, 409)

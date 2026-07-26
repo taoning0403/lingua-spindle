@@ -27,6 +27,7 @@ from . import __version__
 from .adapters import AdapterRegistry, MangaTranslationAdapter, MockMangaAdapter
 from .config import Settings
 from .core.manga import inspect_manga
+from .credential_scope import normalize_credential_scope
 from .database import Database
 from .epub import inspect_epub, is_bcp47_language_tag
 from .errors import ErrorCode, LinguaError
@@ -443,6 +444,34 @@ class ApplicationService:
                 }
             )
         return value
+
+    def provider_for_job(
+        self,
+        provider_id: str,
+        credential_scope: str | None,
+        job_id: str,
+    ) -> TranslationProvider:
+        """Resolve an execution-local Provider without mutating the shared registry."""
+
+        provider = self.providers.get(provider_id)
+        normalized_scope = normalize_credential_scope(credential_scope)
+        if normalized_scope is None:
+            return provider
+        if provider_id != "openai-compatible":
+            raise LinguaError(
+                ErrorCode.CONFIGURATION,
+                "Provider credential scope is supported only by the OpenAI-compatible Provider",
+            )
+        scoped_factory = getattr(provider, "for_job", None)
+        if not callable(scoped_factory):
+            raise LinguaError(
+                ErrorCode.CONFIGURATION,
+                "OpenAI-compatible Provider does not support credential-scoped execution",
+            )
+        return cast(
+            TranslationProvider,
+            scoped_factory(credential_scope=normalized_scope, job_id=job_id),
+        )
 
     def _redact_content_text(self, value: str) -> str:
         """Remove only the active runtime key without rewriting user-authored prose."""
@@ -1351,7 +1380,9 @@ class ApplicationService:
         profile_id: str | None = None,
         provider_id: str | None = None,
         adapter_id: str | None = None,
+        credential_scope: str | None = None,
     ) -> dict[str, Any]:
+        normalized_scope = normalize_credential_scope(credential_scope)
         with self.database.session() as session:
             project = session.get(Project, project_id)
             if project is None:
@@ -1391,6 +1422,17 @@ class ApplicationService:
                 )
             selected_provider = provider_id or (profile.provider_id if profile else "mock")
             provider = self.providers.get(selected_provider)
+            if normalized_scope is not None and (
+                selected_provider != "openai-compatible"
+                or not any(step.executor_type == "provider" for step in pipeline.steps)
+            ):
+                raise LinguaError(
+                    ErrorCode.CONFIGURATION,
+                    (
+                        "Provider credential scope requires an OpenAI-compatible "
+                        "Provider execution Step"
+                    ),
+                )
             provider_status = self._provider_public_status(provider)
             effective_model = self._redact_text(str(provider_status.get("model") or "unknown"))
             if project.kind == "manga":
@@ -1446,21 +1488,27 @@ class ApplicationService:
                             ),
                         }
                     )
+            fingerprint_payload = {
+                "project_id": project_id,
+                "source_artifact_id": source.artifact_id,
+                "source_sha256": source.checksum,
+                "source_format": source.kind,
+                "pipeline_key": pipeline.key,
+                "pipeline_version": pipeline.version,
+                "profile": fingerprint_profile,
+                "provider": provider_config,
+                "adapter": adapter_config,
+                "source_language": project.source_language,
+                "target_language": project.target_language,
+            }
+            fingerprint_version = 1
+            if normalized_scope is not None:
+                fingerprint_payload["credential_scope"] = normalized_scope
+                fingerprint_version = 2
             execution_fingerprint = request_fingerprint(
                 "job-execution",
-                {
-                    "project_id": project_id,
-                    "source_artifact_id": source.artifact_id,
-                    "source_sha256": source.checksum,
-                    "source_format": source.kind,
-                    "pipeline_key": pipeline.key,
-                    "pipeline_version": pipeline.version,
-                    "profile": fingerprint_profile,
-                    "provider": provider_config,
-                    "adapter": adapter_config,
-                    "source_language": project.source_language,
-                    "target_language": project.target_language,
-                },
+                fingerprint_payload,
+                version=fingerprint_version,
             )
             return {
                 "project_id": project_id,
@@ -1471,6 +1519,7 @@ class ApplicationService:
                 "pipeline_steps": pipeline.steps,
                 "provider_id": selected_provider,
                 "adapter_id": adapter_id,
+                "credential_scope": normalized_scope,
                 "execution_fingerprint": execution_fingerprint,
             }
 
@@ -1482,6 +1531,7 @@ class ApplicationService:
         profile_id: str | None = None,
         provider_id: str | None = None,
         adapter_id: str | None = None,
+        credential_scope: str | None = None,
     ) -> dict[str, Any]:
         return self.create_job_operation(
             project_id=project_id,
@@ -1489,6 +1539,7 @@ class ApplicationService:
             profile_id=profile_id,
             provider_id=provider_id,
             adapter_id=adapter_id,
+            credential_scope=credential_scope,
         ).value
 
     def create_job_operation(
@@ -1499,6 +1550,7 @@ class ApplicationService:
         profile_id: str | None = None,
         provider_id: str | None = None,
         adapter_id: str | None = None,
+        credential_scope: str | None = None,
         idempotency: IdempotencyContext | None = None,
         request_id: str | None = None,
     ) -> ServiceOperationResult:
@@ -1508,6 +1560,7 @@ class ApplicationService:
             profile_id=profile_id,
             provider_id=provider_id,
             adapter_id=adapter_id,
+            credential_scope=credential_scope,
         )
         execution_fingerprint = str(spec["execution_fingerprint"])
         claim: IdempotencyClaim | None = None
@@ -1586,6 +1639,7 @@ class ApplicationService:
                             profile_snapshot_json=json.dumps(snapshot, ensure_ascii=False),
                             execution_fingerprint=execution_fingerprint,
                             request_id=first_request_id,
+                            credential_scope=cast(str | None, spec["credential_scope"]),
                         )
                         session.add(job)
                         session.flush()

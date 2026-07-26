@@ -13,6 +13,7 @@ import pytest
 
 from linguaspindle.application import ApplicationService
 from linguaspindle.config import Settings
+from linguaspindle.credential_scope import CREDENTIAL_SCOPE_HEADER, JOB_ID_HEADER
 from linguaspindle.errors import ErrorCode, LinguaError
 from linguaspindle.idempotency import IdempotencyContext, idempotency_context
 from linguaspindle.interfaces.api import (
@@ -256,6 +257,144 @@ def test_same_job_key_with_different_effective_profile_conflicts(tmp_path: Path)
         service.close()
 
 
+def test_credential_scopes_separate_job_costs_and_survive_restart(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    shared_bearer = "relay-shared-secret-0001"
+    first_scope = "7fa936d1-848f-4e31-b2a7-830fb4b357c2"
+    second_scope = "900ed581-0942-4cf6-9867-bafc33323923"
+    settings = Settings(
+        data_dir=tmp_path / "credential-scope",
+        openai_base_url="https://relay.example/v1",
+        openai_api_key=shared_bearer,
+        openai_max_retries=0,
+        openai_concurrency_limit=1,
+    )
+    first = ApplicationService(settings)
+    project = first.create_project(
+        name="Credential-scoped Jobs",
+        kind="novel",
+        source_language="en",
+        target_language="fr",
+        source_name="source.txt",
+        source_bytes=b"First paragraph.\n\nSecond paragraph.",
+    )
+    with pytest.raises(LinguaError) as unsupported_provider:
+        first.create_job(
+            project_id=project["id"],
+            provider_id="mock",
+            credential_scope=first_scope,
+        )
+    assert unsupported_provider.value.code is ErrorCode.CONFIGURATION
+
+    first_key = _context("novel-platform:credential-scope-key-0001")
+    first_result = first.create_job_operation(
+        project_id=project["id"],
+        provider_id="openai-compatible",
+        credential_scope=first_scope,
+        idempotency=first_key,
+    )
+    with pytest.raises(LinguaError) as changed_scope:
+        first.create_job_operation(
+            project_id=project["id"],
+            provider_id="openai-compatible",
+            credential_scope=second_scope,
+            idempotency=first_key,
+        )
+    assert changed_scope.value.code is ErrorCode.IDEMPOTENCY_CONFLICT
+
+    second_result = first.create_job_operation(
+        project_id=project["id"],
+        provider_id="openai-compatible",
+        credential_scope=second_scope,
+        idempotency=_context("novel-platform:credential-scope-key-0002"),
+    )
+    coalesced = first.create_job_operation(
+        project_id=project["id"],
+        provider_id="openai-compatible",
+        credential_scope=first_scope,
+        idempotency=_context("novel-platform:credential-scope-key-0003"),
+    )
+
+    assert first_result.value["id"] != second_result.value["id"]
+    assert coalesced.value["id"] == first_result.value["id"]
+    assert coalesced.coalesced is True
+    for public_job in (
+        first_result.value,
+        second_result.value,
+        first.get_job(first_result.value["id"]),
+    ):
+        assert "credential_scope" not in public_job
+        assert first_scope not in str(public_job)
+        assert second_scope not in str(public_job)
+
+    with sqlite3.connect(settings.database_path) as connection:
+        stored = connection.execute(
+            "SELECT id, credential_scope, execution_fingerprint FROM jobs ORDER BY requested_at, id"
+        ).fetchall()
+        fingerprints = connection.execute(
+            "SELECT request_fingerprint FROM idempotency_records ORDER BY created_at, id"
+        ).fetchall()
+    assert {(row[0], row[1]) for row in stored} == {
+        (first_result.value["id"], first_scope),
+        (second_result.value["id"], second_scope),
+    }
+    assert len({row[2] for row in stored}) == 2
+    assert all(row[2].startswith("job-execution.v2:") for row in stored)
+    assert all(first_scope not in row[0] and second_scope not in row[0] for row in fingerprints)
+    first.close()
+
+    requests: list[tuple[str, str, str]] = []
+    real_client = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(
+            (
+                request.headers["authorization"],
+                request.headers[CREDENTIAL_SCOPE_HEADER],
+                request.headers[JOB_ID_HEADER],
+            )
+        )
+        return httpx.Response(
+            200,
+            json={
+                "model": "relay-model",
+                "choices": [{"message": {"content": "Traduction"}}],
+                "usage": {"total_tokens": 7},
+            },
+        )
+
+    def client_factory(*, timeout: float) -> httpx.Client:
+        return real_client(transport=httpx.MockTransport(handler), timeout=timeout)
+
+    monkeypatch.setattr(httpx, "Client", client_factory)
+    restarted = ApplicationService(settings)
+    try:
+        assert JobRunner(restarted).run_once() is True
+        assert JobRunner(restarted).run_once() is True
+        assert JobRunner(restarted).run_once() is False
+
+        by_job = {(scope, job_id) for _, scope, job_id in requests}
+        assert by_job == {
+            (first_scope, first_result.value["id"]),
+            (second_scope, second_result.value["id"]),
+        }
+        assert all(bearer == f"Bearer {shared_bearer}" for bearer, _, _ in requests)
+        assert sum(scope == first_scope for _, scope, _ in requests) >= 1
+        assert sum(scope == second_scope for _, scope, _ in requests) >= 1
+        artifact_payload = b"".join(
+            path.read_bytes() for path in settings.artifacts_dir.rglob("*") if path.is_file()
+        )
+        assert first_scope.encode() not in artifact_payload
+        assert second_scope.encode() not in artifact_payload
+        assert first_scope not in caplog.text
+        assert second_scope not in caplog.text
+    finally:
+        restarted.close()
+
+
 class CountingProvider(TranslationProvider):
     id = "counting"
 
@@ -324,6 +463,7 @@ async def _selected_translation_flow(data_dir: Path) -> None:
             assert conflict.status_code == 409
             assert conflict.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
 
+            provider.entered.clear()
             provider.block = True
             race_headers = {"Idempotency-Key": "novel-platform:selected-race-0002"}
             first_task = asyncio.create_task(client.post(url, headers=race_headers, json=body))

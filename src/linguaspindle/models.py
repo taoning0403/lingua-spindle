@@ -183,6 +183,7 @@ class Job(Base):
     error_details_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     execution_fingerprint: Mapped[str | None] = mapped_column(String(96), nullable=True)
     request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    credential_scope: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     project: Mapped[Project] = relationship(back_populates="jobs")
     profile: Mapped[TranslationProfile | None] = relationship(foreign_keys=[translation_profile_id])

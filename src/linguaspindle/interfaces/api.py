@@ -52,6 +52,7 @@ from ..core import (
     rebuild_document,
     translate_segments,
 )
+from ..credential_scope import CREDENTIAL_SCOPE_PATTERN
 from ..errors import ErrorCode, LinguaError
 from ..idempotency import (
     IdempotencyClaim,
@@ -80,6 +81,13 @@ class CreateJobRequest(StrictRequest):
     profile_id: str | None = None
     provider_id: str | None = None
     adapter_id: str | None = None
+    credential_scope: str | None = Field(
+        default=None,
+        pattern=CREDENTIAL_SCOPE_PATTERN,
+        description=(
+            "Opaque UUID4 routing scope for a caller-operated OpenAI-compatible credential relay"
+        ),
+    )
 
 
 class CreateProfileRequest(StrictRequest):

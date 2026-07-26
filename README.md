@@ -192,6 +192,12 @@ export LINGUASPINDLE_OPENAI_MODEL=example-model
 The key is not accepted by the HTTP API and is excluded from serialized models, database views,
 events, errors, logs, Artifacts, and exports. Keep populated `.env` files out of version control.
 
+Persistent OpenAI-compatible Jobs may optionally submit a canonical UUID4 `credential_scope` for
+a caller-operated private relay. LinguaSpindle forwards that opaque scope and its Job ID while the
+environment key remains the shared relay Bearer. Scope is private routing metadata—not a user,
+tenant, permission, quota, or upstream key—and is bound to Job idempotency/coalescing/reuse. See
+the [HTTP API](docs/api.md).
+
 ## External manga Adapter
 
 The optional protocol client targets a separately operated
@@ -225,10 +231,14 @@ When upgrading an optional v0.3.0 runtime to v0.3.1, stop writers and back up th
 root before additive migration 0004. See
 [v0.3-to-v0.3.1 migration](docs/migrations/v0.3-to-v0.3.1.md).
 
+When upgrading an optional v0.3.1 runtime to v0.3.2, take the same complete stopped backup before
+additive migration 0005. See
+[v0.3.1-to-v0.3.2 migration](docs/migrations/v0.3.1-to-v0.3.2.md).
+
 ## Development
 
 ```bash
-python -m pip install -c constraints-v031.txt -e '.[dev]'
+python -m pip install -c constraints-v032.txt -e '.[dev]'
 python -m ruff format --check src tests tools
 python -m ruff check --no-cache src tests tools
 python -m mypy src tools/generate_v020_acceptance.py tools/generate_v030_acceptance.py \
@@ -247,7 +257,7 @@ results belong in the versioned [acceptance archive](acceptance/README.md).
 - [Data model](docs/data-model.md)
 - [Decision records](docs/DECISIONS.md)
 - [Current project state](docs/PROJECT_STATE.md)
-- [v0.3.1 release notes](docs/releases/v0.3.1.md)
+- [v0.3.2 release notes](docs/releases/v0.3.2.md)
 - [Structured third-party inventory](third-party-components.toml)
 - [Security policy](SECURITY.md)
 

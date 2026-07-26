@@ -64,6 +64,8 @@ returns `IDEMPOTENCY_CONFLICT`; a concurrent live claim returns `IDEMPOTENCY_IN_
 Equivalent active Job requests coalesce even when their idempotency keys differ. The server
 returns the existing Job with HTTP 200 and `X-Job-Coalesced: true`; the database releases that
 execution fingerprint after the Job becomes terminal, so an intentional rerun uses a new key.
+An optional Job `credential_scope` is part of both fingerprints, so different relay credential
+scopes never conflict, coalesce, or replay as the same semantic request.
 
 Every success and error includes `X-Request-ID`. A caller-supplied value is accepted only when it
 is 1–128 characters from the same safe character set; otherwise a UUID is generated. The first
@@ -133,14 +135,34 @@ Queue a persistent Job:
 {
   "pipeline_key": "novel_epub_v1",
   "profile_id": null,
-  "provider_id": "mock",
-  "adapter_id": null
+  "provider_id": "openai-compatible",
+  "adapter_id": null,
+  "credential_scope": "7fa936d1-848f-4e31-b2a7-830fb4b357c2"
 }
 ```
 
 Send that JSON with a new `Idempotency-Key`; retries of the same intended Job keep the same key.
 The Job execution fingerprint also prevents two equivalent active Jobs when concurrent callers
 used different keys.
+
+`credential_scope` is optional and valid only with `provider_id=openai-compatible`. When present,
+it must be canonical lowercase UUID4 text. It is an opaque non-secret selector for a
+caller-operated private relay, not a LinguaSpindle identity or key. It is persisted privately for
+restart recovery and omitted from Job responses, Profile/Step snapshots, logs, errors, and
+Artifacts.
+
+For every Provider call belonging to a scoped Job, LinguaSpindle sends:
+
+```text
+Authorization: Bearer <LINGUASPINDLE_OPENAI_API_KEY>
+X-LinguaSpindle-Credential-Scope: <credential_scope>
+X-LinguaSpindle-Job-ID: <Job id>
+```
+
+Set `LINGUASPINDLE_OPENAI_BASE_URL` to the relay's OpenAI-compatible `/v1` base and use
+`LINGUASPINDLE_OPENAI_API_KEY` only as the shared LinguaSpindle-to-relay Bearer. The upstream key
+selected by the relay never enters LinguaSpindle. Omitting `credential_scope` preserves direct
+standalone Provider behavior and sends neither routing header.
 
 Omitting the Pipeline selects a compatible Preset from Project/source kind: TXT →
 `novel_txt_v1`, EPUB → `novel_epub_v1`, manga → `manga_full_v1`. An incompatible explicit choice
@@ -269,7 +291,8 @@ status mapping includes 413 for source/archive limits, 404 for missing resources
 state, 429 for rate limiting, 502 for model transport, 503 for unavailable Adapters, and 504 for
 timeouts.
 
-Request models reject unknown fields. The API never accepts a key field; if a request body
+Request models reject unknown fields. The API never accepts a Provider key field; the optional
+Job `credential_scope` is a non-secret opaque UUID, not a key. If a request body
 contains the active runtime Provider key as text, it is rejected. Managed diagnostics and response
 details are redacted. Configure Provider credentials only in the server process environment/
 secret mechanism.
@@ -277,8 +300,9 @@ secret mechanism.
 ## Compatibility
 
 The optional server retains the v0.2.0 Project/Job/Artifact lifecycle while adding stable public
-Segment operations. Migrations 0003 and 0004 preserve existing rows and payloads; see the
+Segment operations. Migrations 0003–0005 preserve existing rows and payloads; see the
 [v0.2 to v0.3](migrations/v0.2-to-v0.3.md) and
-[v0.3 to v0.3.1](migrations/v0.3-to-v0.3.1.md) guides. Use the generated OpenAPI contract for
+[v0.3 to v0.3.1](migrations/v0.3-to-v0.3.1.md) and
+[v0.3.1 to v0.3.2](migrations/v0.3.1-to-v0.3.2.md) guides. Use the generated OpenAPI contract for
 clients and treat undocumented fields as internal. The API contains no
 user/account/tenant/permission routes or fields.

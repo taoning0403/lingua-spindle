@@ -1,6 +1,6 @@
 # Architecture
 
-LinguaSpindle v0.3.1 is a Python modular monolith with a pure, synchronous translation core and
+LinguaSpindle v0.3.2 is a Python modular monolith with a pure, synchronous translation core and
 optional persistence/interfaces. “Headless” removes the browser product surface and caller-side
 business workflow; TXT, EPUB, and manga remain formal engine capabilities.
 
@@ -120,6 +120,12 @@ OpenAI-compatible Provider uses HTTPX and accepts an explicit key or key resolve
 transport attempt; core orchestration owns retries. Optional interface configuration may read
 `LINGUASPINDLE_OPENAI_API_KEY`, but the core and serialized options do not.
 
+A persistent OpenAI-compatible Job may additionally carry a private opaque UUID4 credential
+scope. The runner creates an execution-local Provider view that adds
+`X-LinguaSpindle-Credential-Scope` and `X-LinguaSpindle-Job-ID` to every Provider request while
+retaining the runtime Bearer. The shared registry is not mutated. This routes a caller-operated
+relay; it adds no user, tenant, permission, quota, or upstream-key storage to LinguaSpindle.
+
 The optional `manga-image-translator` Adapter calls a separately operated HTTP service. ADR 0006
 remains authoritative: LinguaSpindle neither starts/downloads the upstream nor redistributes its
 GPL source, models, fonts, container, or GPU runtime.
@@ -141,7 +147,7 @@ Profiles, Provider configuration, and Artifacts. Its responsibility is to:
 - expose use cases to optional interfaces without leaking SQLAlchemy models or storage paths.
 
 The runtime remains a local one-host scheduler. It is not a second format engine, a distributed
-queue, or a general DAG. Existing records migrate forward through additive schemas 0003 and 0004.
+queue, or a general DAG. Existing records migrate forward through additive schemas 0003–0005.
 
 ### Job lifecycle
 
@@ -191,11 +197,23 @@ text, and translation mappings are not stored there. Abandoned processing claims
 Equivalent active Jobs share a versioned execution fingerprint. A partial SQLite unique index
 enforces one matching Job while its state is queued, running, paused, or cancelling. The
 fingerprint includes immutable source and effective Pipeline/Profile/Provider/Adapter semantics,
-not credentials. Terminal state releases the active slot.
+plus an optional opaque Provider credential scope, but never a Provider key. Terminal state
+releases the active slot.
 
 These rules sit above the pure core. Project upload publication, its database rows, and its
 idempotency completion are committed atomically after bounded staging; a concurrent loser removes
 its temporary payload.
+
+### Provider credential scope
+
+Migration 0005 adds nullable `jobs.credential_scope`. Existing rows and calls that omit it retain
+the standalone environment-key path. New values must be canonical UUID4 text and are accepted
+only with the OpenAI-compatible Provider.
+
+Scope is persisted solely for restart-safe execution routing. It participates in create-Job
+idempotency, active execution fingerprints, and runtime translation-input hashes so work from
+different payer scopes is neither coalesced nor reused. It is deliberately absent from public
+Job DTOs, Profile/Step snapshots, logs, errors, events, and Artifacts. ADR 0010 owns this boundary.
 
 ## Optional CLI and HTTP
 
@@ -230,6 +248,9 @@ Provider credentials are supplied at call/runtime configuration. Secret-shaped f
 runtime values are redacted before managed persistence. Raw Provider responses/headers are not
 persisted. Imported user content receives content-safe exact-key scanning rather than deletion of
 ordinary words such as “password” or “secret.” Archive output checks bounded expanded members.
+An opaque credential scope is non-secret private routing metadata, not a credential or identity;
+upstream responses are nevertheless redacted for the scope and Job correlation before errors are
+normalized.
 
 ## Errors and observability
 
@@ -247,7 +268,7 @@ Unsupported progress is never invented.
 
 The default Wheel contains the pure core, mocks, and migrations but no static Web resources. Its
 only direct runtime dependency is TXT charset detection. Optional extras provide HTTP clients,
-persistence, CLI, or server frameworks. Playwright/browser binaries are not package or v0.3.1
+persistence, CLI, or server frameworks. Playwright/browser binaries are not package or v0.3.2
 acceptance dependencies.
 
 The supplied container is a headless server/runtime deployment, not the default library. It runs

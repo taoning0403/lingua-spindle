@@ -1,11 +1,10 @@
 # Project state
 
-Last reviewed against the v0.3.1 service-hardening execution contract and current implementation
-on 2026-07-22. Development started from refreshed `origin/main` commit
-`25357315877a51e421891db945f3e8e485fd559b`; the published annotated `v0.3.0` tag still resolves to
-`77974cbf47de2d40ac923e399c631056902b9f70` and its historical acceptance archive is unchanged.
-Package/image metadata is now the local v0.3.1 candidate. No v0.3.1 branch/tag has been pushed,
-no GitHub Release or package/image publication has occurred, and no server deployment has begun.
+Last reviewed against the v0.3.2 opaque credential-scope execution contract and current
+implementation on 2026-07-26. Development continues from the accepted local v0.3.1 candidate;
+the published annotated `v0.3.0` tag and its historical acceptance archive are unchanged.
+Package/API/image metadata is now `0.3.2`. No v0.3.2 branch/tag, GitHub Release, Wheel/image
+publication, or server deployment has occurred.
 
 ## Current milestone direction
 
@@ -17,6 +16,26 @@ The permanent boundaries remain: no user/account/identity/tenant/permission mode
 `novel-platform` dependency; immutable input; caller-controlled output; runtime-only Provider
 secrets; capability-selected external Adapters; loopback-default HTTP; and no upstream manga
 source/model/font/GPU redistribution.
+
+## Implemented v0.3.2 release surface
+
+### Opaque Provider credential routing
+
+- OpenAI-compatible Job creation accepts an optional canonical UUID4 `credential_scope`; it is
+  rejected for other Providers and omitted from every ordinary public response.
+- Migration `0005_provider_credential_scope.sql` persists only that non-secret opaque routing
+  reference on the private Job so restart/retry retains the same relay selection. Existing Jobs
+  remain unscoped and compatible.
+- Scope participates in create-Job idempotency, active execution fingerprints, and cross-Job
+  translation-reuse hashes. Jobs charged to different scopes cannot coalesce or reuse work.
+- The runner creates a per-Job Provider view and sends
+  `X-LinguaSpindle-Credential-Scope`/`X-LinguaSpindle-Job-ID` with the existing runtime Bearer on
+  every OpenAI-compatible request. Shared Provider registry objects are not mutated.
+- Scope and Job correlation echoed by an upstream are redacted from normalized errors; scope is
+  absent from Profile/Step snapshots, logs, events, and Artifacts.
+- Unscoped operation still sends no routing headers and resolves
+  `LINGUASPINDLE_OPENAI_API_KEY` exactly as before. LinguaSpindle owns no vault, user, tenant,
+  permission, quota, or caller-domain dependency.
 
 ## Implemented v0.3.1 release surface
 
@@ -152,6 +171,17 @@ Remote CI is not executed because the branch was not pushed. No v0.3.1 push, tag
 Release, Wheel/image publication, or deployment has occurred; publication remains blocked on
 explicit user approval and a later green target-commit CI run.
 
+The current v0.3.2 worktree passes Ruff format/check, strict mypy across 43 source/tool targets,
+compileall, and the complete 252-test suite with 84% branch-aware coverage. Focused Provider,
+schema-5 migration, scope-separated idempotency/coalescing/restart, relay-header, containment, and
+OpenAPI checks pass. `pip check` and Compose parsing pass.
+
+The local 134,776-byte v0.3.2 Wheel has SHA-256
+`f6d648f9d7e405ba337cce5e588c04c7cd35218047ed2bd56112be6e26656571`; metadata reports 0.3.2,
+migration 0005 is packaged, and no Web/static resources are present. A complete v0.3.2 acceptance
+archive, isolated Wheel/extras matrix, multi-platform CI, container build/live hardening run, and
+paid external Provider execution have not yet been captured.
+
 ## Upgrade/deployment state
 
 - A core-only installation owns no mutable data root.
@@ -166,6 +196,9 @@ explicit user approval and a later green target-commit CI run.
 - v0.3.0 optional-runtime users stop all writers and back up the complete data root/Volume before
   migration 0004. Existing rows remain valid with nullable Job fields; rollback restores the
   complete pre-upgrade backup rather than downgrading schema 4 in place.
+- v0.3.1 optional-runtime users stop writers and back up the complete data root/Volume before
+  migration 0005. Existing Jobs receive a nullable scope and remain unscoped; rollback restores
+  the complete pre-upgrade backup rather than running an older release against schema 5.
 
 ## Known limitations and deliberate omissions
 
@@ -187,7 +220,8 @@ ADR 0008 owns the library-first/headless dependency direction and supersedes the
 framework/key-source details of ADRs 0002, 0004, and 0005. ADRs 0001, 0003, 0006, and 0007 remain
 authoritative for trust, immutable/capability boundaries, the external manga service, and EPUB
 round trip. ADR 0009 owns server idempotency, active Job coalescing, and request correlation while
-keeping those concerns out of the pure core.
+keeping those concerns out of the pure core. ADR 0010 extends the secret/idempotency boundary with
+an opaque non-secret per-Job relay scope while preserving the permanent no-user-system rule.
 
 Update this file when an implemented capability, verification conclusion, package/deployment
 surface, limitation, or milestone state changes. Put target requirements in `PRODUCT_SPEC.md`,

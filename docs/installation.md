@@ -203,13 +203,17 @@ An optional v0.3.0 runtime upgrades through additive migration 0004. Stop writer
 complete data root, and follow [the v0.3-to-v0.3.1 guide](migrations/v0.3-to-v0.3.1.md). Enable
 required idempotency mode only after every service caller sends a valid key.
 
+An optional v0.3.1 runtime upgrades through additive migration 0005. Stop writers, back up the
+complete data root, and follow
+[the v0.3.1-to-v0.3.2 guide](migrations/v0.3.1-to-v0.3.2.md). Existing Jobs remain unscoped.
+
 ## Development checkout
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -c constraints-v031.txt -e '.[dev]'
+python -m pip install -c constraints-v032.txt -e '.[dev]'
 python -m ruff format --check src tests tools
 python -m ruff check --no-cache src tests tools
 python -m mypy src tools/generate_v020_acceptance.py tools/generate_v030_acceptance.py \
@@ -218,8 +222,8 @@ python -m compileall -q src tests tools
 python -m pytest -q
 ```
 
-The v0.3.1 default test contract installs no browser and accesses no paid/network/model service.
-Exact candidate outcomes belong in `acceptance/v0.3.1/` after they are captured.
+The v0.3.2 default test contract installs no browser and accesses no paid/network/model service.
+Exact candidate outcomes belong in `acceptance/v0.3.2/` after they are captured.
 
 ## Troubleshooting
 

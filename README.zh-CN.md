@@ -179,6 +179,11 @@ export LINGUASPINDLE_OPENAI_MODEL=example-model
 HTTP API 不接受 API Key；序列化模型、数据库视图、事件、错误、日志、Artifact 和导出均不应
 包含 Key。不要提交已填写的 `.env`。
 
+持久化 OpenAI-compatible Job 可选提交规范 UUID4 `credential_scope`，交给调用方运营的私有
+Relay。LinguaSpindle 会转发这个不透明 scope 与 Job ID，环境 Key 仍只作为 Relay 共享
+Bearer。scope 是私有路由元数据，不是用户、租户、权限、额度或上游 Key，并会参与 Job 的
+幂等、合并与复用判定。详见 [HTTP API](docs/api.md)。
+
 ## 真实漫画 Adapter
 
 可选客户端通过 HTTP 调用单独运行的
@@ -206,10 +211,13 @@ LinguaSpindle 不复制、安装、下载、启动或分发其 GPL 源码、模�
 将可选 v0.3.0 runtime 升级到 v0.3.1 时，先停止写入并备份完整数据根，再应用增量迁移 0004。
 详见 [v0.3 到 v0.3.1 迁移指南](docs/migrations/v0.3-to-v0.3.1.md)。
 
+将可选 v0.3.1 runtime 升级到 v0.3.2 时，同样先完整停止并备份，再应用增量迁移 0005。
+详见 [v0.3.1 到 v0.3.2 迁移指南](docs/migrations/v0.3.1-to-v0.3.2.md)。
+
 ## 开发验证
 
 ```bash
-python -m pip install -c constraints-v031.txt -e '.[dev]'
+python -m pip install -c constraints-v032.txt -e '.[dev]'
 python -m ruff format --check src tests tools
 python -m ruff check --no-cache src tests tools
 python -m mypy src tools/generate_v020_acceptance.py tools/generate_v030_acceptance.py \
@@ -228,7 +236,7 @@ python -m pytest -q
 - [数据模型](docs/data-model.md)
 - [决策记录](docs/DECISIONS.md)
 - [当前项目状态](docs/PROJECT_STATE.md)
-- [v0.3.1 Release Notes](docs/releases/v0.3.1.md)
+- [v0.3.2 Release Notes](docs/releases/v0.3.2.md)
 - [第三方组件清单](third-party-components.toml)
 - [安全策略](SECURITY.md)
 

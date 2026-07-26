@@ -5,6 +5,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
+from linguaspindle.credential_scope import CREDENTIAL_SCOPE_HEADER, JOB_ID_HEADER
 from linguaspindle.errors import ErrorCode, LinguaError
 from linguaspindle.providers.base import TranslationRequest
 from linguaspindle.providers.openai_compatible import (
@@ -79,7 +80,74 @@ def test_success_maps_usage_and_sends_caller_runtime_key(
     }
     assert len(requests) == 1
     assert requests[0].headers["authorization"] == "Bearer sk-runtime-secret"
+    assert CREDENTIAL_SCOPE_HEADER not in requests[0].headers
+    assert JOB_ID_HEADER not in requests[0].headers
     assert requests[0].url == "https://provider.example/v1/chat/completions"
+
+
+def test_job_scoped_provider_sends_relay_scope_and_job_correlation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credential_scope = "7fa936d1-848f-4e31-b2a7-830fb4b357c2"
+    job_id = "3b37ee24-d30e-4c24-8b0d-449958adb777"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer sk-runtime-secret"
+        assert request.headers[CREDENTIAL_SCOPE_HEADER] == credential_scope
+        assert request.headers[JOB_ID_HEADER] == job_id
+        return httpx.Response(
+            200,
+            json={
+                "model": "model-v1",
+                "choices": [{"message": {"content": "Bonjour"}}],
+            },
+        )
+
+    _mock_client(monkeypatch, handler)
+    shared_provider = _provider()
+    provider = shared_provider.for_job(
+        credential_scope=credential_scope,
+        job_id=job_id,
+    )
+
+    assert provider is not shared_provider
+    assert provider.config is shared_provider.config
+    assert provider.translate(_request()).text == "Bonjour"
+
+
+def test_scoped_provider_redacts_relay_metadata_from_rejected_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credential_scope = "7fa936d1-848f-4e31-b2a7-830fb4b357c2"
+    job_id = "3b37ee24-d30e-4c24-8b0d-449958adb777"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            text=f"credential_scope={credential_scope}; job_id={job_id}",
+        )
+
+    _mock_client(monkeypatch, handler)
+    provider = _provider().for_job(
+        credential_scope=credential_scope,
+        job_id=job_id,
+    )
+    with pytest.raises(LinguaError) as caught:
+        provider.translate(_request())
+
+    serialized = str(caught.value.details)
+    assert credential_scope not in serialized
+    assert job_id not in serialized
+    assert serialized.count("[REDACTED]") == 2
+
+
+def test_scoped_provider_rejects_noncanonical_scope() -> None:
+    with pytest.raises(LinguaError) as caught:
+        _provider().for_job(
+            credential_scope="7FA936D1-848F-4E31-B2A7-830FB4B357C2",
+            job_id="3b37ee24-d30e-4c24-8b0d-449958adb777",
+        )
+    assert caught.value.code is ErrorCode.CONFIGURATION
 
 
 def test_rate_limit_is_retryable_without_a_hidden_provider_retry(

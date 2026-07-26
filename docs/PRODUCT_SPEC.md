@@ -1,10 +1,10 @@
-# LinguaSpindle v0.3.1 product contract
+# LinguaSpindle v0.3.2 product contract
 
-This document defines the user-approved v0.3.1 target. It is not a progress report:
+This document defines the user-approved v0.3.2 target. It is not a progress report:
 `PROJECT_STATE.md` records current implementation, ADRs record durable decisions, and
 `acceptance/` records commands and results. v0.1.0 and v0.2.0 evidence remains historical and is
-never rewritten by this milestone. v0.3.1 retains the v0.3.0 headless/core contract and adds
-service-call hardening above the pure core.
+never rewritten by this milestone. v0.3.2 retains the v0.3.1 service-hardening contract and adds
+opaque per-Job credential-relay routing above the pure core.
 
 ## Identity and position
 
@@ -37,7 +37,7 @@ translation formats that reached v0.2.0 acceptance.
 7. **Runtime-only secrets.** A caller injects Provider keys at the moment of use. Keys never enter
    serialized models, database views, events, errors, logs, Artifacts, fixtures, or output.
 
-## v0.3.1 outcome
+## v0.3.2 outcome
 
 The default package is a side-effect-free Python library that can inspect, translate, and rebuild:
 
@@ -56,6 +56,12 @@ HTTP Adapter, SQLite/Artifact/Job recovery, CLI, and headless HTTP server.
 v0.3.1 adds durable service idempotency, database-safe active Job coalescing, and request
 correlation to the optional HTTP/runtime layers. It does not move HTTP, SQLite, identity, or
 idempotency concerns into the pure core.
+
+v0.3.2 lets a caller submit an optional canonical UUID4 `credential_scope` when creating an
+OpenAI-compatible Job. LinguaSpindle persists that opaque non-secret routing reference privately,
+binds it to idempotency/coalescing/reuse, and forwards it with the Job ID to a caller-operated
+relay. It does not accept an upstream key, interpret the scope as identity, or depend on the
+caller's credential store.
 
 `import linguaspindle` must not read environment variables, create directories, open SQLite, or
 start a thread. The pure core must not import FastAPI, Uvicorn, Typer, SQLAlchemy, or Playwright.
@@ -230,6 +236,8 @@ extra-install message.
 - Constructing `LocalRuntime` may open configured persistence but never starts `JobRunner`.
 - Migration 0003 adds a nullable stable Segment key/index and preserves all v0.2.0 novel and manga
   records and payloads. Upgrades are forward-only; rollback restores a complete stopped backup.
+- Migration 0005 adds a nullable private Job credential scope and preserves existing unscoped
+  Jobs.
 
 This remains a one-host SQLite/local-Artifact runtime, not a broker, object store, distributed
 worker, or generic DAG editor.
@@ -253,6 +261,9 @@ translation mapping. Manga retains CBZ/image upload, asynchronous Job status, an
 Long-running work uses the optional runtime. The API never reaches into SQLAlchemy tables or core
 private helpers. It keeps typed OpenAPI and stable error envelopes and adds no auth/user model.
 
+Job creation accepts an optional `credential_scope` only for `openai-compatible`. It is canonical
+UUID4 text used exclusively for an external relay and is never returned by ordinary Job APIs.
+
 ## Service-call idempotency and request correlation
 
 The following operations accept `Idempotency-Key`: create Project, create Profile, create Job,
@@ -271,9 +282,10 @@ duplicating a Provider call or persistent resource.
 
 Equivalent active Jobs coalesce by a versioned execution fingerprint containing immutable source,
 Pipeline/version, effective Profile, Provider/model non-secret configuration, Adapter
-configuration, and language pair. A SQLite partial unique index protects queued, running, paused,
-and cancelling states across processes. Terminal state permits a deliberate rerun with a new key.
-Project upload publication and its claim are atomic; concurrent loser staging is removed.
+configuration, language pair, and optional opaque credential scope. A SQLite partial unique index
+protects queued, running, paused, and cancelling states across processes. Terminal state permits a
+deliberate rerun with a new key. Translation reuse is also scope-bound. Project upload publication
+and its claim are atomic; concurrent loser staging is removed.
 
 Every HTTP success/error includes `X-Request-ID`. A safe caller ID is retained or a UUID is
 generated. The first Job request ID is persisted and copied into Step log details. Pause, resume,
@@ -293,12 +305,15 @@ approval history, bookshelf/project/content management, and business state.
 - Archive and source limits are explicit core options and optional runtime environment settings.
 - Imported runtime Sources remain immutable Artifacts; runtime-managed payload paths stay private.
 - Base URLs reject embedded credentials, query strings, and fragments.
+- Scoped OpenAI-compatible Jobs send the scope and canonical Job ID only as fixed relay headers;
+  the runtime Bearer remains the relay authentication secret. Scope is omitted from public
+  responses/logs/errors/Artifacts and is never treated as an application identity.
 - Mock tests require no key, paid service, external network, model, or GPU.
 - LinguaSpindle core remains Apache-2.0; dependencies and external services keep their own terms.
 - Keep `third-party-components.toml` and `THIRD_PARTY_NOTICES.md` current, including code, models,
   fonts, integration method, modifications, and redistribution status.
 
-## v0.3.1 acceptance
+## v0.3.2 acceptance
 
 Required evidence includes:
 
@@ -321,8 +336,10 @@ Required evidence includes:
 11. compatibility/required modes, natural controls, request-ID persistence, OpenAPI headers, and
     Provider-Key/Idempotency-Key leak scans;
 12. Compose parsing and a hardened non-root/read-only/Volume Docker health run with required mode;
-    and
-13. a checksummed `acceptance/v0.3.1/` archive containing reports, exact Wheel, deterministic
+13. scoped/unscoped Provider header tests, schema-5 migration, restart routing, scope-separated
+    idempotency/coalescing/reuse, strict OpenAPI validation, and public/log/error/Artifact
+    containment; and
+14. a checksummed `acceptance/v0.3.2/` archive containing reports, exact Wheel, deterministic
     TXT/EPUB/manga samples, environment, command log, migration/extras/container/security
     evidence, and checksums.
 
@@ -340,8 +357,8 @@ client, formal `novel-platform` coupling, PostgreSQL, Redis, Kafka, S3, or Kuber
 
 ## Version and publication control
 
-The release candidate declares package/image version `0.3.1`; it is not a published release until
-every mandatory acceptance item passes and the v0.3.1 archive/checksums are complete. Development
+The release candidate declares package/image version `0.3.2`; it is not a published release until
+every mandatory acceptance item passes and the v0.3.2 archive/checksums are complete. Development
 must not move/recreate the v0.3.0 tag, rewrite historical acceptance, push a remote branch/tag,
 create a GitHub Release, publish Wheel/image artifacts, or deploy a server. Publication and
 deployment require separate authorization after report review.
