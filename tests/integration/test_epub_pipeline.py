@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from linguaspindle.application import ApplicationService
 from linguaspindle.config import Settings
+from linguaspindle.credential_scope import CREDENTIAL_SCOPE_HEADER, JOB_ID_HEADER
 from linguaspindle.epub import inspect_epub
 from linguaspindle.errors import ErrorCode, LinguaError
 from linguaspindle.interfaces.api import create_app
@@ -240,6 +241,81 @@ def test_epub_pipeline_roundtrip_preserves_source_and_binary_resources(
         assert archive.read("OEBPS/Images/cover.jpg") == _COVER_BYTES
         assert archive.read("OEBPS/Styles/book.css") == _CSS_BYTES
         assert archive.read("OEBPS/Fonts/fixture.woff2") == _FONT_BYTES
+
+
+def test_epub_pipeline_supports_credential_scoped_provider_execution(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    credential_scope = "7fa936d1-848f-4e31-b2a7-830fb4b357c2"
+    shared_bearer = "relay-shared-secret-epub"
+    settings = Settings(
+        data_dir=tmp_path / "credential-scoped-epub",
+        openai_base_url="https://relay.example/v1",
+        openai_api_key=shared_bearer,
+        openai_max_retries=0,
+        openai_concurrency_limit=1,
+    )
+    service = ApplicationService(settings)
+    source_bytes = _write_epub(tmp_path / "scoped-source.epub")
+    project = _create_epub_project(service, source_bytes, target_language="fr")
+    requests: list[tuple[str, str, str]] = []
+    real_client = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(
+            (
+                request.headers["authorization"],
+                request.headers[CREDENTIAL_SCOPE_HEADER],
+                request.headers[JOB_ID_HEADER],
+            )
+        )
+        return httpx.Response(
+            200,
+            json={
+                "model": "relay-model",
+                "choices": [{"message": {"content": "Texte traduit"}}],
+                "usage": {"total_tokens": 7},
+            },
+        )
+
+    def client_factory(*, timeout: float) -> httpx.Client:
+        return real_client(transport=httpx.MockTransport(handler), timeout=timeout)
+
+    monkeypatch.setattr(httpx, "Client", client_factory)
+    try:
+        job = service.create_job(
+            project_id=project["id"],
+            pipeline_key="novel_epub_v1",
+            provider_id="openai-compatible",
+            credential_scope=credential_scope,
+        )
+        assert job["pipeline_key"] == "novel_epub_v1"
+        assert "credential_scope" not in job
+        assert credential_scope not in str(job)
+
+        assert JobRunner(service).run_once() is True
+        completed = service.get_job(job["id"])
+        assert completed["status"] == "succeeded"
+        assert credential_scope not in str(completed)
+
+        artifacts = service.list_artifacts(project_id=project["id"], job_id=job["id"])
+        exported = next(item for item in artifacts if item["kind"] == "novel_export_epub")
+        output_path = tmp_path / "scoped-translated.epub"
+        service.copy_artifact(exported["id"], output_path)
+        assert inspect_epub(output_path, settings)["metadata"]["languages"] == ["fr"]
+
+        assert requests
+        assert {(scope, job_id) for _, scope, job_id in requests} == {(credential_scope, job["id"])}
+        assert all(bearer == f"Bearer {shared_bearer}" for bearer, _, _ in requests)
+        artifact_payload = b"".join(
+            path.read_bytes() for path in settings.artifacts_dir.rglob("*") if path.is_file()
+        )
+        assert credential_scope.encode() not in artifact_payload
+        assert credential_scope not in caplog.text
+    finally:
+        service.close()
 
 
 def test_second_identical_epub_job_reuses_every_translation_without_provider_calls(

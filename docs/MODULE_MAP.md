@@ -85,7 +85,7 @@ artifacts remain only in the immutable acceptance archive.
 | `tests/unit/test_epub.py` | EPUB package/text/locator rules, rejection codes, reconstruction, and limits. |
 | `tests/unit/test_provider.py`, `test_manga_adapter.py` | Optional HTTP mapping, timeout/error/output/config behavior. |
 | `tests/integration/test_database_migrations.py` | Fresh and v0.1/v0.2/v0.3-compatible forward migration through schema 0004. |
-| `test_novel_pipeline.py`, `test_epub_pipeline.py`, `test_manga_pipeline.py` | Optional runtime regression for all accepted formats and exports. |
+| `test_novel_pipeline.py`, `test_epub_pipeline.py`, `test_manga_pipeline.py` | Optional runtime regression for all accepted formats and exports, including credential-scoped EPUB Provider routing and public-surface redaction. |
 | `test_job_controls.py`, `test_epub_controls.py`, `test_recovery.py` | Durable controls, retry, checkpoints, lineage, and process recovery. |
 | `test_adapter_orchestration.py` | Runtime page-boundary cancellation, partial/raw Artifacts, unavailable real Adapter. |
 | `test_artifacts_and_secrets.py` | Provenance, atomicity, deletion guard, redaction, and root/archive secret scans. |

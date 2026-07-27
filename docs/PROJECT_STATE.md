@@ -1,7 +1,7 @@
 # Project state
 
 Last reviewed against the v0.3.2 opaque credential-scope execution contract and current
-implementation on 2026-07-26. Development continues from the accepted local v0.3.1 candidate;
+implementation on 2026-07-27. Development continues from the accepted local v0.3.1 candidate;
 the published annotated `v0.3.0` tag and its historical acceptance archive are unchanged.
 Package/API/image metadata is now `0.3.2`. No v0.3.2 branch/tag, GitHub Release, Wheel/image
 publication, or server deployment has occurred.
@@ -172,9 +172,10 @@ Release, Wheel/image publication, or deployment has occurred; publication remain
 explicit user approval and a later green target-commit CI run.
 
 The current v0.3.2 worktree passes Ruff format/check, strict mypy across 43 source/tool targets,
-compileall, and the complete 252-test suite with 84% branch-aware coverage. Focused Provider,
-schema-5 migration, scope-separated idempotency/coalescing/restart, relay-header, containment, and
-OpenAPI checks pass. `pip check` and Compose parsing pass.
+compileall, and the complete 253-test suite; the last recorded full coverage run remains 84%
+branch-aware. Focused Provider, schema-5 migration, scope-separated EPUB execution,
+idempotency/coalescing/restart, relay-header, containment, and OpenAPI checks pass. `pip check`
+and Compose parsing pass.
 
 The local 134,776-byte v0.3.2 Wheel has SHA-256
 `f6d648f9d7e405ba337cce5e588c04c7cd35218047ed2bd56112be6e26656571`; metadata reports 0.3.2,
